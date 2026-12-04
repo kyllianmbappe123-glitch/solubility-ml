@@ -13,27 +13,33 @@ def esol_descriptors(smiles):
     n_heavy = mol.GetNumHeavyAtoms()
     n_aromatic = sum(atom.GetIsAromatic() for atom in mol.GetAtoms())
     return {
-        "logP": Crippen.MolLogP(mol),               # calculated logP (Crippen method)
-        "MW": Descriptors.MolWt(mol),               # molecular weight
-        "RB": Descriptors.NumRotatableBonds(mol),   # rotatable bonds
-        "AP": n_aromatic / n_heavy,                 # aromatic proportion
+        "logP": Crippen.MolLogP(mol),
+        "MW": Descriptors.MolWt(mol),
+        "RB": Descriptors.NumRotatableBonds(mol),
+        "AP": n_aromatic / n_heavy if n_heavy else 0.0,
     }
 
 
 def esol_table(smiles_list):
-    """One row per molecule, indexed by SMILES."""
     X = pd.DataFrame([esol_descriptors(s) for s in smiles_list], index=smiles_list)
     X.index.name = "smiles"
     return X
 
 
-def rdkit2d_table(smiles_list):
-    """All ~200 RDKit 2D descriptors, keeping only the columns a model can use."""
+def rdkit2d_table(smiles_list, fill_missing=False):
+    """All ~200 RDKit 2D descriptors, keeping only the columns a model can use.
+
+    fill_missing=True (AqSolDB): keep a column if it is missing for under 5% of molecules,
+    and fill those few gaps with the column median.
+    """
     rows = [Descriptors.CalcMolDescriptors(Chem.MolFromSmiles(s)) for s in smiles_list]
     X = pd.DataFrame(rows, index=smiles_list).astype(float)
     X.index.name = "smiles"
     X = X.replace([np.inf, -np.inf], np.nan)
-    X = X.loc[:, X.notna().all()]          # drop columns with missing values
-    X = X.loc[:, (X.abs() < 1e30).all()]   # drop columns with absurdly large values
-    X = X.loc[:, X.std() > 0]              # drop columns that are the same for every molecule
+    if fill_missing:
+        X = X.loc[:, X.isna().mean() < 0.05]
+        X = X.fillna(X.median())
+    X = X.loc[:, X.notna().all()]
+    X = X.loc[:, (X.abs() < 1e30).all()]
+    X = X.loc[:, X.std() > 0]
     return X
